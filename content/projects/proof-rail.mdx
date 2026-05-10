@@ -1,0 +1,42 @@
+---
+title: proof-rail
+description: Non-custodial P2P crypto escrow marketplace on Polygon. Trustless trades with on-chain dispute resolution.
+stack: [Polygon, NestJS, Next.js, Privy, Mono/Okra, PostgreSQL]
+accent: blue
+status: active
+date: 2024-11
+featured: true
+github: "https://github.com/anajembaedwin/proof-rail"
+demo: ""
+milestones:
+  - hash: "f1a2b3"
+    message: "init: project scaffold and monorepo setup"
+  - hash: "d4e5f6"
+    message: "feat: escrow smart contract with dispute resolution"
+  - hash: "a7b8c9"
+    message: "feat: Privy wallet-as-a-service integration"
+  - hash: "e0f1a2"
+    message: "feat: Mono/Okra bank verification flow"
+  - hash: "b3c4d5"
+    message: "feat: real-time trade status via WebSocket"
+  - hash: "f6a7b8"
+    message: "deploy: mainnet launch on Polygon"
+---
+
+# proof-rail
+
+A non-custodial peer-to-peer crypto escrow marketplace built on Polygon. Proof Rail enables trustless trades between counterparties — buyers and sellers lock funds in a smart contract, with release triggered only when both parties confirm, or a dispute arbiter intervenes.
+
+## Problem
+
+Off-chain P2P crypto trades rely entirely on trust between strangers. Existing platforms either hold custody of funds (centralised risk) or leave dispute resolution to chance.
+
+## Solution
+
+Proof Rail deploys a per-trade escrow contract on Polygon. Funds are locked on-chain. The release function is callable only by the buyer confirmation or a registered arbiter — never unilaterally.
+
+Bank account verification is handled via Mono and Okra APIs, ensuring the fiat leg of each trade is verified before crypto is released. Identity and wallet management is handled by Privy's embedded wallet SDK.
+
+## Architecture
+
+The backend is a NestJS monolith with clear domain boundaries — `trades`, `users`, `contracts`, `disputes`. A WebSocket gateway pushes real-time trade state updates to the frontend. Trade lifecycle events are persisted to PostgreSQL with an append-only audit trail.

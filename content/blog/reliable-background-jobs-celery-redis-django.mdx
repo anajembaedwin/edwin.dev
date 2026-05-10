@@ -1,0 +1,160 @@
+---
+title: Reliable Background Jobs with Celery and Redis in Django
+date: "2024-08-19"
+tags: [python, django, celery, redis, backend]
+excerpt: Background jobs that silently fail are worse than no background jobs. Here's how I design Celery tasks that are observable, idempotent, and safe to retry.
+---
+
+# Reliable Background Jobs with Celery and Redis in Django
+
+Every Django project eventually reaches the point where something needs to happen outside the request/response cycle. Send a confirmation email. Process an uploaded file. Call a third-party API. Sync data to an external system.
+
+The naive solution is to do it in the view. The view becomes slow, the request times out, the user retries, you process the same thing twice. You've heard this story.
+
+Celery with Redis is the standard answer. But the default Celery setup creates a different problem: jobs that silently fail, retry forever, or run multiple times and corrupt state. Here's how I avoid that.
+
+## Start With Idempotency
+
+Before writing any task, ask: *what happens if this runs twice?*
+
+If the answer is "bad things" — duplicate emails sent, payments charged twice, records created multiple times — you need to design for idempotency before you write a single line of Celery code.
+
+The pattern I use is a `task_id` tied to the business operation, not to the Celery task itself:
+
+```python
+from django.db import models
+
+class TaskRecord(models.Model):
+    task_key = models.CharField(max_length=255, unique=True)
+    status = models.CharField(max_length=20, default='pending')
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True)
+```
+
+Before doing any work in a task, check and claim this record:
+
+```python
+from django.db import transaction, IntegrityError
+
+@app.task(bind=True, max_retries=3)
+def send_welcome_email(self, user_id: int):
+    task_key = f"welcome_email:{user_id}"
+
+    try:
+        with transaction.atomic():
+            record = TaskRecord.objects.create(
+                task_key=task_key,
+                status='running'
+            )
+    except IntegrityError:
+        # Already ran or is running — skip
+        return
+
+    try:
+        user = User.objects.get(id=user_id)
+        _send_email(user)
+        record.status = 'done'
+        record.completed_at = timezone.now()
+        record.save()
+    except Exception as exc:
+        record.status = 'failed'
+        record.save()
+        raise self.retry(exc=exc, countdown=60)
+```
+
+The `unique=True` constraint on `task_key` is the guard. Two workers racing to process the same task will both try to insert — exactly one succeeds, the other gets `IntegrityError` and exits cleanly. No locks required.
+
+## Retries Need Backoff and a Dead Letter Strategy
+
+Celery's default retry behaviour is immediate re-queue with a fixed countdown if you set one. For transient failures (rate limits, temporary network issues), this is fine. For permanent failures (bad data, a user that no longer exists), infinite retries are just noise.
+
+```python
+@app.task(
+    bind=True,
+    max_retries=5,
+    default_retry_delay=30,
+    autoretry_for=(TemporaryAPIError,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+)
+def sync_to_external(self, record_id: int):
+    ...
+```
+
+`retry_backoff=True` applies exponential backoff. `retry_jitter=True` adds randomness to avoid thundering herd when many tasks fail at once and retry simultaneously.
+
+For errors that shouldn't retry — `User.DoesNotExist`, validation errors, permanent API failures — catch them explicitly and let the task succeed (with a logged failure) rather than hitting `max_retries` and disappearing silently:
+
+```python
+except PermanentError as exc:
+    logger.error("Permanent failure for record %s: %s", record_id, exc)
+    TaskRecord.objects.filter(task_key=task_key).update(status='dead')
+    return  # Don't raise — don't retry
+```
+
+A failed task that logs and marks itself dead is much better than one that retries five times and vanishes.
+
+## Make Tasks Observable
+
+The hardest part of debugging production Celery issues isn't writing the task — it's knowing what happened when something goes wrong at 3am.
+
+Three things I always add:
+
+**Structured logging at task boundaries:**
+
+```python
+logger.info("task.start", extra={"task": "send_welcome_email", "user_id": user_id})
+# ... do work ...
+logger.info("task.done", extra={"task": "send_welcome_email", "user_id": user_id, "duration_ms": elapsed})
+```
+
+**Flower for real-time monitoring.** It's a Celery web UI that shows active tasks, failed tasks, and worker status. Running it alongside your worker takes two minutes and saves hours of log archaeology:
+
+```bash
+celery -A myproject flower --port=5555
+```
+
+**Celery signals for error alerting:**
+
+```python
+from celery.signals import task_failure
+
+@task_failure.connect
+def handle_task_failure(task_id, exception, traceback, **kwargs):
+    # Send to Sentry, Slack, wherever
+    capture_exception(exception)
+```
+
+## Keep Tasks Thin
+
+The worst Celery tasks I've seen are tasks that contain the actual business logic. They're hard to test (you need a running broker), hard to call from anywhere else, and tend to accumulate side effects.
+
+The pattern that works: tasks are thin wrappers that call service functions.
+
+```python
+@app.task(bind=True, max_retries=3)
+def process_trade_settlement(self, trade_id: int):
+    try:
+        trade_service.settle(trade_id)
+    except TemporaryError as exc:
+        raise self.retry(exc=exc)
+```
+
+`trade_service.settle` is a plain Python function. It's testable with `pytest` without any Celery machinery. The task is just the delivery mechanism.
+
+## One Last Thing: Task Routing
+
+Don't put all tasks on the same queue. A spike of slow PDF generation tasks shouldn't block email sends.
+
+```python
+# celery.py
+app.conf.task_routes = {
+    'myapp.tasks.send_*': {'queue': 'high_priority'},
+    'myapp.tasks.generate_*': {'queue': 'low_priority'},
+}
+```
+
+Run separate workers per queue so they scale independently. The high-priority worker can have more concurrency; the low-priority one can run on a smaller instance.
+
+Background jobs that are observable, idempotent, and correctly retried aren't exciting engineering. But they're the difference between a system you trust and one you're afraid to leave running overnight.

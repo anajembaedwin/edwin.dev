@@ -1,0 +1,69 @@
+---
+title: What Switching From Django to FastAPI Taught Me About Both
+date: "2024-06-03"
+tags: [python, django, fastapi, backend, api]
+excerpt: After building production APIs in both frameworks, I have a clearer picture of what each one is actually optimised for — and it's not what the benchmarks suggest.
+---
+
+# What Switching From Django to FastAPI Taught Me About Both
+
+I spent about two years building APIs in Django before I seriously worked in FastAPI. The switch was driven by a project requirement — async support for a high-throughput webhook processor — not ideology.
+
+What I came back with was a better understanding of both.
+
+## What Django Gets Silently Right
+
+When you move away from Django, the first thing you notice is how much it did for you without asking.
+
+**The ORM.** SQLAlchemy (FastAPI's default pairing) is more powerful and more flexible than Django's ORM. It's also something you have to actively think about. Django's ORM makes the common case — query, filter, prefetch related — feel effortless. SQLAlchemy makes you understand joins. For a team of mixed experience levels, Django's ORM is a significant productivity advantage.
+
+**The admin.** You don't know how useful Django Admin is until you have to build a replacement. For internal tooling, data review, and customer support workflows, a generated admin interface that follows your model definitions saves weeks of work. FastAPI has nothing equivalent out of the box.
+
+**Batteries included.** Auth, sessions, CSRF protection, form handling, static files — Django ships with all of it. FastAPI is a web framework in the narrow sense: it handles routing and serialization. Everything else is a decision you make yourself.
+
+This isn't a critique of FastAPI. It's a different tool with a different philosophy. But for CRUD-heavy applications with a team that needs to move fast and maintain the result, Django's defaults are genuinely valuable.
+
+## What FastAPI Gets Right
+
+**Async from the ground up.** Django added async support in 3.1, but it's retrofitted onto a synchronous ORM and a synchronous request/response model. FastAPI is built around Python's `asyncio` natively.
+
+For a webhook processor that needed to accept thousands of requests per minute, make async HTTP calls to external services, and push results to Redis — async Django was awkward. FastAPI with `httpx` and `aiocache` was the natural fit.
+
+**Pydantic validation.** FastAPI uses Pydantic models for request and response schemas. The validation is automatic, the error messages are clear, and the types flow through your editor correctly.
+
+```python
+class CreateTradeRequest(BaseModel):
+    buyer_id: UUID
+    seller_id: UUID
+    amount: Decimal = Field(gt=0, le=100_000)
+    currency: Literal["NGN", "USDC", "ETH"]
+
+@router.post("/trades", response_model=TradeResponse)
+async def create_trade(body: CreateTradeRequest, db: AsyncSession = Depends(get_db)):
+    ...
+```
+
+Compare this to DRF where serializer and view are separate files, validation is in the serializer's `validate_*` methods, and the connection between input and output types is loose.
+
+**Auto-generated docs.** FastAPI generates OpenAPI docs at `/docs` and `/redoc` automatically, updated as you add routes. For APIs consumed by other teams or clients, this is genuinely useful — the docs are always in sync with the code because they are the code.
+
+## Where the Comparison Gets Misleading
+
+The benchmarks you'll find online compare FastAPI and Django on raw request throughput. FastAPI wins, sometimes dramatically. These numbers are almost always meaningless for real applications.
+
+Your bottleneck is the database, not the framework. A Django view making one optimised database query will outperform a FastAPI endpoint making three unoptimised ones. Framework overhead is a rounding error compared to query performance.
+
+The more honest comparison is developer experience and operational complexity:
+
+- Django gives you more structure and more batteries, at the cost of more opinions you'll sometimes fight against
+- FastAPI gives you flexibility and async-first design, at the cost of assembling more pieces yourself
+
+## The Decision I Actually Make
+
+**Use Django when:** the project is CRUD-heavy, the team includes less experienced developers, you need an admin interface, or you're building something that needs to ship fast and be maintained by multiple people.
+
+**Use FastAPI when:** the service is async-heavy (websockets, long-polling, high I/O concurrency), the team is comfortable with async Python, or you're building a standalone service with a narrow responsibility rather than a full application.
+
+Most of my Django projects are applications — they have models, admin, auth, templates or serializers, background jobs, all living together. Most of my FastAPI projects are services — they do one thing, they do it with high throughput, and they're consumed by other systems.
+
+The mistake is treating the framework choice as a quality signal. Django isn't "slower" and FastAPI isn't "better." They're optimised for different shapes of problem. Knowing which shape your problem is saves you from fighting the framework the whole way through.

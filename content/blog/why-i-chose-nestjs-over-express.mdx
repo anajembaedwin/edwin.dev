@@ -1,0 +1,85 @@
+---
+title: Why I Chose NestJS Over Express (And When I'd Switch Back)
+date: "2025-01-22"
+tags: [nestjs, express, typescript, backend, architecture]
+excerpt: After shipping production systems in both, here's my honest take on when NestJS earns its complexity and when Express is simply the right call.
+---
+
+# Why I Chose NestJS Over Express (And When I'd Switch Back)
+
+Every Node.js backend project starts with the same decision: Express, or something built on top of it?
+
+I've shipped production systems in both. My current default is NestJS. Here's why — and where that default breaks down.
+
+## The Problem Express Doesn't Solve
+
+Express is minimal by design. It gives you routing, middleware, and a request/response cycle. Everything else — validation, dependency injection, module organisation, testing — is your problem.
+
+For a small API, that's fine. But once you have more than a handful of routes, you're making implicit architectural decisions with every file you create. Where does this service go? How do I inject this dependency in tests? How do I share config across modules?
+
+With Express, the answers are *whatever you decide right now*. With NestJS, the answers are *the same as everywhere else in the codebase*.
+
+That consistency is the real value proposition. Not decorators, not TypeScript integration, not the CLI — **the fact that there's one obvious place to put everything**.
+
+## Dependency Injection Is Worth It
+
+The first time you see NestJS DI it looks like Java ceremony:
+
+```typescript
+@Injectable()
+export class TradesService {
+  constructor(
+    private readonly contractsService: ContractsService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
+}
+```
+
+The payoff comes in tests:
+
+```typescript
+const module = await Test.createTestingModule({
+  providers: [
+    TradesService,
+    { provide: ContractsService, useValue: mockContractsService },
+    { provide: NotificationsService, useValue: mockNotificationsService },
+  ],
+}).compile();
+```
+
+You can swap any dependency with a mock without monkey-patching, without modules being imported in the wrong order, without global state leaking between tests. In Express, this is genuinely hard to do cleanly — most teams end up with integration tests that hit a real database because unit tests are too painful to wire up.
+
+## Guards and Pipes Are Better Than Middleware Chains
+
+In Express, auth and validation are middleware. They run in order, they mutate `req`, and they're loosely coupled to the route they protect. You can accidentally skip one.
+
+In NestJS, guards and pipes are declarative:
+
+```typescript
+@UseGuards(JwtAuthGuard)
+@UsePipes(new ValidationPipe({ whitelist: true }))
+@Post('trades')
+async createTrade(@Body() dto: CreateTradeDto) {
+  // if we're here, the request is authenticated and validated
+}
+```
+
+The controller doesn't have to trust that middleware ran. The types enforce it.
+
+`ValidationPipe` with `whitelist: true` strips any property not declared in the DTO. This alone has prevented several security bugs I've seen in Express codebases where extra fields from user input leaked into database writes.
+
+## Where NestJS Hurts
+
+**Startup time.** The DI container bootstrap takes a few seconds. For a Lambda or Edge function that needs cold starts under 100ms, this is a dealbreaker. Express (or nothing at all — just a plain handler function) is the right answer there.
+
+**Simple scripts and one-off jobs.** I once wrote a 40-line Express route handler for a webhook processor. Recreating it in NestJS would have required a module, a service, a controller, and a DTO. The framework overhead isn't worth it below a certain complexity threshold.
+
+**Team unfamiliarity.** If your team knows Express well and doesn't know NestJS, you're paying a learning curve cost that may exceed the architectural benefit for a 3-month project. Unfamiliar patterns produce worse code than familiar patterns, even if the unfamiliar ones are objectively better.
+
+## The Threshold
+
+My rough heuristic: if an API has more than ~8 routes, more than 2 developers, and will be maintained for more than 6 months, NestJS pays for itself. Below that, Express (or Fastify) is the pragmatic choice.
+
+The thing NestJS buys you isn't magic — it's constraints. Constraints that force you to put things where they belong, which means the next person who reads the code (often future you) can find them.
+
+That's the whole value. It sounds simple. But on a codebase that's been running for two years with four contributors, it's everything.

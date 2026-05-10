@@ -1,0 +1,36 @@
+---
+title: beezy-bot
+description: Flash loan arbitrage engine scanning DEX price deltas across Uniswap V3 forks on EVM chains.
+stack: [Solidity, Hardhat, Ethers.js, Python, Uniswap V3]
+accent: purple
+status: archived
+date: 2022-09
+featured: false
+github: "https://github.com/anajembaedwin/beezy-bot"
+demo: ""
+milestones:
+  - hash: "a1b2c3"
+    message: "init: flash loan contract scaffold with Aave V3"
+  - hash: "d4e5f6"
+    message: "feat: multi-hop arbitrage path executor"
+  - hash: "g7h8i9"
+    message: "feat: off-chain price scanner across Uniswap V3 forks"
+  - hash: "j0k1l2"
+    message: "feat: gas estimation and profitability filter"
+  - hash: "m3n4o5"
+    message: "test: mainnet fork simulation suite"
+---
+
+# beezy-bot
+
+A flash loan arbitrage engine that scans for price discrepancies across Uniswap V3 forks on EVM-compatible chains. When a profitable arbitrage opportunity is detected, the bot executes a flash loan, swaps across DEXes in a single atomic transaction, and repays the loan — keeping the profit.
+
+## How It Works
+
+An off-chain Python scanner continuously monitors token pair prices across multiple DEXes by querying pool slot0 data. When the spread between two pools exceeds the gas cost plus a minimum profit threshold, it submits a transaction to the arbitrage contract.
+
+The Solidity contract receives the flash loan from Aave V3, executes the multi-hop swap path, repays the loan with fees, and transfers profit to the owner — all in a single transaction that reverts entirely if unprofitable.
+
+## Key Learnings
+
+Mempool competition is brutal. Front-running bots with direct miner connections often outpace public RPC submissions. Most profit opportunities disappear in 1–2 blocks. The scanner was retooled to prioritize lower-competition long-tail pairs over high-volume pairs.

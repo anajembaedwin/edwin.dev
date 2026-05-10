@@ -1,0 +1,34 @@
+---
+title: audit-trail
+description: Tamper-evident TypeScript SDK for append-only audit logs with cryptographic chaining.
+stack: [TypeScript, PostgreSQL, NestJS, Node.js]
+accent: red
+status: active
+date: 2023-12
+featured: false
+github: "https://github.com/anajembaedwin/audit-trail"
+demo: ""
+milestones:
+  - hash: "f1e2d3"
+    message: "init: append-only log model with SHA-256 chaining"
+  - hash: "c4b5a6"
+    message: "feat: NestJS module and injectable service"
+  - hash: "9f8e7d"
+    message: "feat: verification CLI for log integrity checks"
+  - hash: "6c5b4a"
+    message: "docs: usage guide and integration examples"
+---
+
+# audit-trail
+
+A TypeScript SDK for append-only, tamper-evident audit logging. Each log entry is SHA-256 hashed with the previous entry's hash — forming a chain where any retroactive modification breaks the chain and is immediately detectable.
+
+## Use Case
+
+Compliance-sensitive applications — fintech, legal, healthcare — need audit logs that cannot be silently altered. A database row can be updated without a trace. Audit Trail makes that impossible by design.
+
+## How It Works
+
+Each entry stores: payload, timestamp, SHA-256 of the payload + previous hash. Verification traverses the chain and recomputes hashes. Any mismatch — missing entry, altered payload, reordered record — surfaces immediately.
+
+The SDK ships as a NestJS module with a drop-in `AuditTrailService`, and also works standalone with any PostgreSQL-backed Node.js app.

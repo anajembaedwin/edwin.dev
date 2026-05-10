@@ -1,0 +1,117 @@
+---
+title: Flash Loans Are Not Magic
+date: "2024-11-08"
+tags: [defi, solidity, flash-loans, arbitrage, web3]
+excerpt: Flash loans are one of DeFi's most misunderstood primitives. Here's what they actually are, how I used them for arbitrage, and why "free money" is never quite free.
+---
+
+# Flash Loans Are Not Magic
+
+When I first heard about flash loans, my reaction was the same as most people's: *wait, you can borrow millions of dollars with no collateral?*
+
+Yes. And no. The "no collateral" part is technically accurate and completely misleading.
+
+## What a Flash Loan Actually Is
+
+A flash loan is an uncollateralised loan that must be borrowed and repaid **within a single transaction**. If the repayment doesn't happen, the entire transaction reverts — as if it never occurred.
+
+This is possible because of how Ethereum transactions work. A transaction is atomic: either everything in it succeeds, or everything is rolled back. The lender (Aave, dYdX, Uniswap) gives you the funds at the start of the transaction. You do whatever you want with them in the middle. At the end, you repay principal plus fee. If you can't repay, the EVM reverts the whole thing — the lender never actually loses the funds.
+
+The lender's risk is zero. That's why there's no collateral requirement.
+
+## The Arbitrage Case
+
+The most common legitimate use case is arbitrage. Here's the scenario I was working with:
+
+- Token X is priced at 1.00 USDC on Uniswap
+- Token X is priced at 1.04 USDC on SushiSwap
+- A 4% gap exists across two DEXes
+
+Without a flash loan, you need capital to exploit this. With a flash loan:
+
+1. Borrow 100,000 USDC from Aave (0.09% fee)
+2. Buy 100,000 Token X on Uniswap at 1.00
+3. Sell 100,000 Token X on SushiSwap at 1.04
+4. Receive 104,000 USDC
+5. Repay Aave 100,090 USDC (principal + 0.09% fee)
+6. Keep 3,910 USDC profit
+
+This happens in one transaction. If step 3 fails — say the price moved before the tx confirmed — the whole thing reverts and you only pay gas.
+
+## Why It's Not Actually Free Money
+
+The gap sounds easy to find and exploit. It isn't.
+
+**Price impact.** A 100,000 USDC buy on Uniswap moves the price. By the time you're selling on SushiSwap, the pool sizes determine whether the 4% gap still exists after your own trade. On shallow pools, you eat most of the spread yourself.
+
+**Competition.** MEV bots scan the mempool for arbitrage opportunities and frontrun them. If your transaction is profitable, someone else's bot may copy it, pay higher gas, and execute first. On mainnet, the competition for any visible arb opportunity is brutal. By the time a human spots it, 10 bots have already tried.
+
+**Gas cost.** A flash loan arbitrage transaction involves multiple contract calls — borrow, swap, swap, repay. On Ethereum mainnet, that's expensive. The arb needs to cover gas costs before you profit. On Polygon, gas is cheap enough to make small arbs viable; on mainnet, the threshold is much higher.
+
+**Slippage tolerance.** You set a minimum output when swapping. If slippage exceeds your tolerance, the swap reverts. Setting tolerance too tight means most transactions fail. Too loose means you give back the profit.
+
+## The Bot I Built
+
+The arbitrage bot I built at Netzence scanned Uniswap V2 and SushiSwap pair prices for a list of tokens every few seconds, calculated expected profit after gas and fees, and submitted a flash loan transaction when the threshold was met.
+
+The core contract looked roughly like this:
+
+```solidity
+function executeArbitrage(
+    address token,
+    uint256 amount,
+    address buyDex,
+    address sellDex
+) external {
+    // 1. Flash borrow USDC from Aave
+    ILendingPool(AAVE_POOL).flashLoan(
+        address(this), token, amount, abi.encode(buyDex, sellDex)
+    );
+}
+
+function executeOperation(
+    address asset,
+    uint256 amount,
+    uint256 premium,
+    bytes calldata params
+) external returns (bool) {
+    (address buyDex, address sellDex) = abi.decode(params, (address, address));
+
+    // 2. Buy on cheap DEX
+    _swap(buyDex, asset, amount);
+
+    // 3. Sell on expensive DEX
+    _swap(sellDex, asset, amount + premium);
+
+    // 4. Approve repayment
+    IERC20(asset).approve(AAVE_POOL, amount + premium);
+
+    return true;
+}
+```
+
+In practice, I ran this on Polygon for about three months. It was profitable — but modestly. The real edge wasn't the flash loan mechanism (anyone can use that). It was:
+
+- Response latency: submitting transactions faster than competing bots
+- Token list curation: most bots focused on large pools; smaller pools had less competition
+- Gas optimisation: reducing calldata size and avoiding unnecessary SLOAD operations in the contract
+
+The strategy eventually compressed as more bots entered the same pools. The arb opportunities got thinner and faster to close. That's how competitive on-chain markets work.
+
+## Legitimate Uses Beyond Arbitrage
+
+Arbitrage gets the attention, but flash loans have other valid uses:
+
+**Collateral swaps.** You're overcollateralised in ETH on Aave and want to swap your collateral to stETH without closing the position. Flash loan USDC, repay your debt, withdraw ETH, swap ETH for stETH, re-deposit as collateral, re-borrow USDC, repay flash loan. One transaction.
+
+**Self-liquidation.** Your health factor is dropping and you want to close your own position before getting liquidated (and paying the liquidation penalty). Flash loan the repayment amount, repay debt, withdraw collateral, sell enough to cover the flash loan, keep the rest.
+
+**Protocol migrations.** Moving a large position from one lending protocol to another without needing to exit first.
+
+## What They Don't Do
+
+Flash loans are not a way to steal from protocols. Any attack that used a flash loan — and there have been many — was exploiting a separate vulnerability. The flash loan just provided the capital to make the exploit economically viable. The bug was in the oracle, the price manipulation was in the AMM, the reentrancy was in the vault. The flash loan was the crowbar, not the lock pick.
+
+Understanding the distinction matters if you're auditing contracts: closing flash loan access doesn't fix the underlying vulnerability. It just raises the capital requirement for the attacker.
+
+That's the lesson I keep coming back to. Flash loans are a primitive, not a threat. Understanding what they actually are makes you better at building and auditing the systems they interact with.

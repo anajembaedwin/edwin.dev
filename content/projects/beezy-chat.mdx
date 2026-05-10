@@ -1,0 +1,38 @@
+---
+title: beezy-chat
+description: WhatsApp CRM SaaS — multi-agent inbox, broadcast campaigns, and contact management for SMBs.
+stack: [NestJS, Next.js, WhatsApp Cloud API, PostgreSQL, Redis, TypeScript]
+accent: green
+status: active
+date: 2023-06
+featured: true
+github: "https://github.com/anajembaedwin/beezy-chat"
+demo: ""
+milestones:
+  - hash: "1a2b3c"
+    message: "init: WhatsApp Cloud API webhook integration"
+  - hash: "4d5e6f"
+    message: "feat: multi-agent shared inbox with assignment"
+  - hash: "7a8b9c"
+    message: "feat: contact management with labels and search"
+  - hash: "0d1e2f"
+    message: "feat: broadcast campaign scheduler"
+  - hash: "3a4b5c"
+    message: "feat: template message approval flow"
+---
+
+# beezy-chat
+
+A WhatsApp CRM SaaS built for small and medium-sized businesses that run their customer communications through WhatsApp. Beezy Chat provides a shared team inbox, contact management, and broadcast campaign tools — all built on top of the WhatsApp Business Cloud API.
+
+## Core Features
+
+**Multi-agent inbox** — Multiple team members share a single WhatsApp number. Conversations are assigned to agents, with handoff history visible across the team.
+
+**Contact management** — Contacts are synced from incoming messages, enriched with labels, notes, and interaction history. Full-text search across all contacts and message history.
+
+**Broadcast campaigns** — Scheduled and immediate broadcast campaigns to segmented contact lists using WhatsApp-approved message templates.
+
+## Technical Highlights
+
+The backend uses NestJS with a clear separation between the webhook ingestion layer, the business logic layer, and the WhatsApp API client. Redis is used for real-time presence and typing indicators. PostgreSQL stores all message history with full-text indexing.

@@ -1,0 +1,54 @@
+[
+  {
+    "hash": "a3f2c1",
+    "company": "JointEarn",
+    "role": "Backend Engineer",
+    "period": "2024 – present",
+    "stack": ["NestJS", "PostgreSQL", "Redis", "AWS", "TypeScript"],
+    "highlights": [
+      "Architected and built core earnings and referral system handling thousands of daily transactions",
+      "Designed event-driven microservices with Redis pub/sub for real-time notifications",
+      "Implemented idempotent payment processing to eliminate duplicate disbursements",
+      "Led API versioning strategy enabling zero-downtime feature rollouts"
+    ]
+  },
+  {
+    "hash": "9b1e44",
+    "company": "Buzbit Technology Solutions",
+    "role": "Founder & Lead Engineer",
+    "period": "2022 – present",
+    "stack": ["NestJS", "Next.js", "TypeScript", "PostgreSQL", "WhatsApp Cloud API"],
+    "highlights": [
+      "Founded a software consultancy focused on fintech and business automation",
+      "Built and shipped Beezy Chat — a WhatsApp CRM SaaS for SMBs",
+      "Delivered custom ERP and CRM integrations for clients in Lagos and diaspora markets",
+      "Managed end-to-end product lifecycle from ideation to production deployment"
+    ]
+  },
+  {
+    "hash": "7d0f2a",
+    "company": "Netzence",
+    "role": "Blockchain Engineer",
+    "period": "2021 – 2022",
+    "stack": ["Solidity", "Hardhat", "Ethers.js", "React", "Node.js"],
+    "highlights": [
+      "Developed and audited ERC-20 and ERC-721 smart contracts on Ethereum and Polygon",
+      "Built a DeFi dashboard integrating on-chain data via The Graph protocol",
+      "Implemented flash loan arbitrage bots scanning DEX price discrepancies",
+      "Wrote integration tests achieving 95%+ coverage on all contract logic"
+    ]
+  },
+  {
+    "hash": "4c8d93",
+    "company": "Freelance",
+    "role": "Full Stack Developer",
+    "period": "2019 – 2021",
+    "stack": ["Django", "React", "Python", "PostgreSQL", "Docker"],
+    "highlights": [
+      "Delivered 10+ client projects spanning e-commerce, SaaS tools, and internal tooling",
+      "Built REST APIs with Django REST Framework serving mobile and web clients",
+      "Containerized deployments using Docker and deployed to DigitalOcean and Heroku",
+      "Mentored two junior developers on backend architecture fundamentals"
+    ]
+  }
+]

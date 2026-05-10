@@ -1,0 +1,122 @@
+---
+title: Building a Non-Custodial P2P Escrow on Polygon
+date: "2025-03-14"
+tags: [web3, polygon, solidity, nestjs, escrow]
+excerpt: How I designed the smart contract architecture and backend for a trustless P2P crypto trading platform — and the tradeoffs I made along the way.
+---
+
+# Building a Non-Custodial P2P Escrow on Polygon
+
+Most P2P crypto trading platforms make a silent promise: *trust us with your funds*. Either the platform holds custody while the trade settles, or it has unilateral power to intervene in disputes. That's a centralisation risk dressed up in a peer-to-peer costume.
+
+Proof Rail started from a different assumption: **the platform should never be able to touch the money**.
+
+Here's how I built it.
+
+## The Core Problem
+
+In a fiat-to-crypto P2P trade:
+
+1. Buyer sends fiat (bank transfer, mobile money)
+2. Seller releases crypto
+
+The gap between steps 1 and 2 is where fraud lives. Either side can ghost after receiving. Off-chain agreements and reputation systems help but don't eliminate the risk — especially for high-value trades between strangers.
+
+The solution is to lock the crypto on-chain before the fiat moves, and only release it when the buyer confirms receipt — or when an arbiter resolves a dispute.
+
+## Smart Contract Design
+
+The escrow contract is deployed per-trade, not a single shared vault. Each `EscrowTrade` holds:
+
+```solidity
+struct Trade {
+    address buyer;
+    address seller;
+    address arbiter;
+    uint256 amount;
+    TradeStatus status;
+    uint256 expiresAt;
+}
+```
+
+The status enum drives the lifecycle: `CREATED → FUNDED → CONFIRMED → RELEASED | DISPUTED | REFUNDED`.
+
+**Why per-trade contracts?**
+
+A single vault contract is simpler but introduces shared-state risk. If there's a bug, every active trade is at risk. Per-trade contracts isolate blast radius — a compromised trade affects only that trade.
+
+The tradeoff is gas cost at deployment. On Polygon mainnet, deploying a contract costs roughly $0.002–0.01 at normal gas prices. For trades above a few hundred dollars, this is negligible.
+
+## The Release Logic
+
+The only way crypto leaves the escrow is through one of three paths:
+
+```solidity
+function confirmAndRelease() external onlyBuyer inStatus(TradeStatus.FUNDED) {
+    _release();
+}
+
+function resolveForBuyer() external onlyArbiter inStatus(TradeStatus.DISPUTED) {
+    _release();
+}
+
+function resolveForSeller() external onlyArbiter inStatus(TradeStatus.DISPUTED) {
+    _refund();
+}
+```
+
+The seller cannot call `confirmAndRelease`. The platform cannot call it either — the platform's only role is as an optional arbiter, and only if a dispute is raised. If no dispute is raised, the platform never touches the transaction.
+
+## Bank Verification Before Fiat Moves
+
+A common attack: buyer claims they sent fiat but didn't. You need to verify the fiat leg.
+
+I integrated Mono (for Nigerian bank accounts) and Okra as a fallback. Before a trade activates:
+
+1. Buyer links their bank account via Mono's widget
+2. We verify the account details match the buyer's KYC identity
+3. The trade record links to a verified account ID
+
+When the buyer claims they've sent payment, they attach a bank reference. The backend verifies it against Mono's transaction API before notifying the seller. This doesn't completely prevent fraud — a determined attacker can use a mule account — but it adds a meaningful friction layer.
+
+## NestJS Backend Structure
+
+The backend is a NestJS monolith with domain modules:
+
+```
+src/
+  trades/        # lifecycle management, WebSocket events
+  contracts/     # on-chain interaction via ethers.js
+  disputes/      # arbiter workflow
+  users/         # KYC, bank verification
+  notifications/ # email + push
+```
+
+The `contracts` module wraps all ethers.js calls behind an interface. This kept the `trades` module clean — it just calls `this.contractsService.deployEscrow(params)` and gets back a contract address. The actual deployment logic, retry handling, and gas estimation are all encapsulated.
+
+One pattern I leaned on heavily: **idempotency keys on every state transition**. A trade moving from `FUNDED` to `CONFIRMED` emits an event. If the WebSocket drops and the client retries the confirmation, the idempotency key prevents double-processing. This matters because blockchain transactions are async — you submit a tx, wait for confirmation, and only then update your DB. Between submission and confirmation, anything can crash.
+
+## Real-Time Trade Status
+
+Trade status updates are pushed via WebSocket using NestJS's built-in Gateway. Each trade has a room (`trade:{id}`), and both parties join on load.
+
+When the contract emits an on-chain event (via ethers.js event listeners), the backend processes it and broadcasts to the room:
+
+```
+contract.on('FundsReleased', async (tradeId) => {
+  await this.tradesService.markReleased(tradeId);
+  this.gateway.server.to(`trade:${tradeId}`).emit('status', { status: 'RELEASED' });
+});
+```
+
+This keeps both parties in sync without polling.
+
+## What I'd Do Differently
+
+**Upgradeable contracts.** Per-trade contracts are immutable once deployed — a bug in the release logic means every future trade uses the same buggy code until you redeploy. An upgradeable proxy pattern would let you patch logic without disrupting ongoing trades.
+
+**Multi-sig arbiter.** A single arbiter address is a centralisation point. A 2-of-3 multi-sig between the platform and two independent arbiters would distribute that trust.
+
+**On-chain bank verification proofs.** Right now, bank verification is off-chain and trusted. A ZK proof that a verified bank account owns a certain address would make the system more trustless end-to-end — though the complexity cost is high.
+
+The hardest part of building this wasn't the contracts or the backend. It was designing the dispute flow so that neither party could game the arbiter, and the arbiter couldn't extract rent from the process. That's a coordination problem more than a technical one.
