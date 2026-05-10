@@ -2,6 +2,13 @@ import fs from "fs";
 import path from "path";
 import matter from "gray-matter";
 
+export interface BlogFrontmatter {
+  title: string;
+  date: string;
+  tags?: string[];
+  excerpt?: string;
+}
+
 const BLOG_DIR = path.join(process.cwd(), "content", "blog");
 
 export async function getAllBlogSlugs(): Promise<string[]> {
@@ -43,8 +50,8 @@ export async function getBlogPostBySlug(slug: string) {
   }
 
   const { data, content } = matter(raw);
-  const frontmatter = {
-    ...data,
+  const frontmatter: BlogFrontmatter = {
+    ...(data as BlogFrontmatter),
     date: data.date instanceof Date
       ? data.date.toISOString().split("T")[0]
       : String(data.date ?? ""),
